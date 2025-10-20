@@ -1,0 +1,261 @@
+---
+title: "Region Analysis"
+author: "Katherine Taylor"
+date: today
+format: pdf
+echo: false
+params:
+  region: "south"
+  region_full_name: "South Region"
+  chart_1_title: "Most survey respondents from the South live in the suburbs"
+  chart_2_title: "Most survey respondents from the South don't travel for Thanksgiving"
+  chart_3_title: "Canned cranberry sauce dominates the South"
+  chart_4_title: "Pumpkin and apple pie are most popular in the South, followed by pecan"
+  chart_5_title: "There is a median of two more side dishes than desserts in the South"
+  chart_6_title: "Respondent age skews older in the South"
+  chart_7_title: "The modal income of respondents in the South is between $25,000 and $49,999"
+  chart_8_title: "The majority of kids tables in the South end at age 10"
+---
+
+```{r}
+#| label: libraries
+#| include: false
+
+library(tidyverse)
+library(ggthemes)
+library(MetBrewer)
+library(scales)
+library(grid)
+library(png)
+set.seed(52582)
+```
+
+```{r}
+#| label: filter to region
+#| include: false
+
+# Region options: east_north_central, mountain_pacific, northeast, south, west_north_central, west_south_central
+region_df <- read_csv(here::here("clean_data.csv"), show_col_types = FALSE) %>% 
+  filter(region == params$region)
+
+```
+
+# Region Map
+```{r}
+#| label: region map
+
+map_file <- paste("outputs/maps/",params$region,"_map.png",sep="")
+img <- readPNG(map_file)
+grid.raster(img)
+```
+
+
+## Bar graph: urban versus rural
+```{r}
+#| label: urban rural bar graph
+region_df %>% 
+  drop_na(urban_rural) %>% 
+  ggplot(aes(urban_rural, fill = urban_rural)) +
+  stat_count() +
+  scale_fill_manual(values = met.brewer("Signac")) +
+  theme_classic() +
+  theme(legend.position = "none")+
+  labs(title = str_wrap(params$chart_1_title,60), 
+       subtitle = str_wrap(paste("Count of Survey Respondents by Urban/Rural,",params$region_full_name),60),
+       caption = "Data from FiveThirtyEight Thanksgiving Survey, 2015",
+       x = "Urban/Rural", y = "Number of Respondents")
+```
+
+## Bar graph: travel distance
+```{r}
+#| label: travel distance bar graph
+region_df %>% 
+  drop_na(travel_distance) %>% 
+  group_by(travel_distance) %>% 
+  summarize(num_responders = n()) %>% 
+  ggplot(aes(reorder(travel_distance, num_responders), num_responders, fill = travel_distance)) +
+  geom_bar(stat ="identity") +
+  scale_fill_manual(values = met.brewer("Signac")) +
+  scale_x_discrete(labels = c("Short drive","Long drive/fly","Local","At home")) + 
+  coord_flip() +
+   theme_classic() +
+  theme(legend.position = "none")+
+  labs(title = str_wrap(params$chart_2_title,55), 
+       subtitle = str_wrap(paste("Count of Survey Respondents by Travel Distance,",params$region_full_name),60),
+       caption = "Data from FiveThirtyEight Thanksgiving Survey, 2015",
+       x = "Travel Distance", y = "Number of Respondents")
+```
+
+## Pie chart: types of cranberries
+```{r}
+#| label: cranberries pie chart
+region_df %>% 
+  drop_na(cranberry_sauce) %>% 
+  group_by(cranberry_sauce) %>% 
+  summarize(num_responders = n()) %>% 
+  mutate(labels = percent(num_responders/sum(num_responders)))%>% 
+  ggplot(aes(x="",y=num_responders, fill=cranberry_sauce)) +
+  geom_col(
+    show.legend = TRUE,
+    width = 1
+  ) +
+  geom_label(aes(label = labels),
+             position = position_stack(vjust = 0.5),
+             show.legend = FALSE,
+             color = "black") +
+  scale_fill_manual(labels = c("Canned","Homemade","None","Other"), values = met.brewer("Signac"))+
+  coord_polar("y",start=0)+
+  theme_minimal()+
+  theme(
+  axis.title.x = element_blank(),
+  axis.title.y = element_blank(),
+  panel.border = element_blank(),
+  panel.grid=element_blank(),
+  axis.ticks = element_blank()
+  ) +
+  theme(axis.text.x=element_blank()) +
+  labs(title = str_wrap(params$chart_3_title,55), 
+       subtitle = str_wrap(paste("Type of Cranberry Sauce by Percent of Respondents,",params$region_full_name),60),
+       caption = "Data from FiveThirtyEight Thanksgiving Survey, 2015",
+       fill = "Type of Cranberry Sauce")
+```
+
+## Pie chart: types of pie
+```{r}
+#| label: types of pie chart
+# need to summarize down to the specific types of pie
+
+pie_df <- region_df %>% 
+  summarize(apple_pie_total = sum(apple_pie),
+            buttermilk_pie_total = sum(buttermilk_pie),
+            cherry_pie_total = sum(cherry_pie) ,
+            chocolate_total = sum(chocolate),
+            coconut_cream_total = sum(coconut_cream),
+            key_lime_total = sum(key_lime),
+            peach_total = sum(peach),
+            pecan_total = sum(pecan),
+            pumpkin_total = sum(pumpkin),
+            sweet_potato_total = sum(sweet_potato),
+            no_pie_total = sum(no_pie)) %>% 
+  pivot_longer(cols = apple_pie_total:no_pie_total, names_to = "pie_type") %>%
+  mutate(pie_names = c("Apple","Buttermilk","Cherry","Chocolate","Coconut Cream","Key Lime","Peach","Pecan","Pumpkin","Sweet Potato","No")) %>% 
+  arrange(-value)
+
+top_4 <- pie_df %>% slice_head(n = 4) %>% select(pie_names) %>% flatten()
+  
+pie_df %>% 
+  mutate(pie_names = ifelse(pie_names %in% top_4, pie_names, "Other")) %>% 
+  group_by(pie_names) %>% 
+  summarize(value = sum(value)) %>% 
+  ungroup() %>% 
+  mutate(labels = percent(value/sum(value))) %>% 
+  ggplot(aes(x="", y=value, fill=pie_names)) +
+  geom_bar(stat="identity", width=1) +
+  scale_fill_manual(values = met.brewer("Signac"))+
+  geom_label(aes(label = labels),
+             position = position_stack(vjust = 0.5),
+             show.legend = FALSE,
+             color = "black") +
+  coord_polar("y",start=0)+
+  theme_minimal()+
+  theme(
+  axis.title.x = element_blank(),
+  axis.title.y = element_blank(),
+  panel.border = element_blank(),
+  panel.grid=element_blank(),
+  axis.ticks = element_blank()
+  ) +
+  theme(axis.text.x=element_blank()) +
+  labs(title = str_wrap(params$chart_4_title,55), 
+       subtitle = str_wrap(paste("Type of Pie by Percent of Respondents",params$region_full_name),60),
+       caption = "Data from FiveThirtyEight Thanksgiving Survey, 2015",
+       fill = "Type of Pie")
+```
+
+
+## Boxplot: amount of sides and amount of desserts
+```{r}
+#| label: sides desserts boxplot
+region_df %>% 
+  select(total_sides, total_desserts) %>% 
+  pivot_longer(cols = total_sides:total_desserts, names_to = "type_of_food") %>%
+  mutate(type_of_food = if_else(type_of_food == "total_sides","Sides","Desserts")) %>% 
+  ggplot(aes(x=type_of_food, y = value, fill = type_of_food)) +
+  geom_boxplot() +
+  scale_fill_manual(values = met.brewer("Signac",2)) +
+  coord_flip() +
+  theme_classic()+
+  theme(legend.position = "none") +
+  labs(title = str_wrap(params$chart_5_title,55), 
+       subtitle = str_wrap(paste("Number of Side Dishes and Desserts,",params$region_full_name),60),
+       caption = "Data from FiveThirtyEight Thanksgiving Survey, 2015",
+       fill = "Type of Pie",
+       y = "Number of Dishes",
+       x = "Type of Food")
+```
+
+## Histogram: age
+```{r}
+#| label: age histogram
+region_df %>% 
+  ggplot(aes(y = age, fill = age)) +
+  geom_bar() +
+  scale_fill_manual(values = met.brewer("Signac")) +
+  coord_flip() +
+  theme_classic() +
+  theme(legend.position = "none") +  
+  labs(title = str_wrap(params$chart_6_title,60), 
+       subtitle = str_wrap(paste("Respondent Age Range,",params$region_full_name),60),
+       caption = "Data from FiveThirtyEight Thanksgiving Survey, 2015",
+       x = "Number of Respondents",
+       y = "Age")
+```
+
+## Histogram: household income
+```{r}
+#| label: household income histogram
+region_df %>% 
+  select(household_income) %>% 
+  mutate(household_income = factor(household_income,levels = c("$0 to $9,999","$10,000 to $24,999","$25,000 to $49,999","$50,000 to $74,999","$75,000 to $99,999","$100,000 to $124,999","$125,000 to $149,999","$150,000 to $174,999","$175,000 to $199,999","$200,000 and up","Prefer not to answer"))) %>% 
+  ggplot(aes(y = household_income, fill = household_income)) +
+  geom_bar() +
+  scale_fill_manual(values = met.brewer("Signac")) +
+  theme_classic() +
+  theme(legend.position = "none") +
+   labs(title = str_wrap(params$chart_7_title,55), 
+       subtitle = str_wrap(paste("Respondent Income Range,",params$region_full_name),60),
+       caption = "Data from FiveThirtyEight Thanksgiving Survey, 2015",
+       y = "Household Income",
+       x = "Number of Respondents")
+```
+
+## Stem and leaf plot: amount of sides and amount of desserts
+## Amount of sides
+```{r}
+#| label: sides stem
+sample_df <- sample(region_df$total_sides,20)
+stem(sample_df, scale = 1)
+```
+
+## Amount of desserts 
+```{r}
+#| label: desserts stem
+sample_df <- sample(region_df$total_desserts,20)
+stem(sample_df, scale = 1)
+```
+
+## Line plot: kids table age range
+```{r}
+#| label: kids table line plot
+data.frame(kids_table = sample(region_df$kids_table, 40)) %>% 
+  drop_na(kids_table) %>% 
+  ggplot(aes(x = kids_table)) +
+  geom_dotplot(binwidth = 0.1, binpositions = "all") +
+  scale_y_continuous(NULL, breaks = NULL) +
+  theme_classic()+
+   labs(title = str_wrap(params$chart_8_title,60), 
+       subtitle = str_wrap(paste("Kids Table Age Maximum,",params$region_full_name),60),
+       caption = "Data from FiveThirtyEight Thanksgiving Survey, 2015",
+       x = "Maximum Age")
+```
+
